@@ -77,6 +77,10 @@ Example:
 }
 
 func diff(cmd *cobra.Command, args []string) error {
+	if err := validateFormat(); err != nil {
+		return err
+	}
+
 	checkpointA := args[0]
 	checkpointB := args[1]
 
