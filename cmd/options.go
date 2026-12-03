@@ -1,6 +1,10 @@
 package cmd
 
-import "github.com/checkpoint-restore/checkpointctl/internal"
+import (
+	"fmt"
+
+	"github.com/checkpoint-restore/checkpointctl/internal"
+)
 
 var (
 	format             *string = &internal.Format
@@ -20,3 +24,12 @@ var (
 	searchContext      *int    = &internal.SearchContext
 	showMetdata        *bool   = &internal.Metadata
 )
+
+func validateFormat() error {
+	switch *format {
+	case "tree", "json":
+		return nil
+	default:
+		return fmt.Errorf("invalid output format: %s", *format)
+	}
+}

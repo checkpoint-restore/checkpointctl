@@ -90,6 +90,10 @@ func Inspect() *cobra.Command {
 }
 
 func inspect(cmd *cobra.Command, args []string) error {
+	if err := validateFormat(); err != nil {
+		return err
+	}
+
 	if *showAll {
 		*stats = true
 		*mounts = true
