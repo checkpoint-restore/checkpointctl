@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -145,6 +146,41 @@ func TestMemparsePidChecksRequestedProcessState(t *testing.T) {
 			}
 			if !strings.Contains(out, "Displaying memory pages content for process ID 2") {
 				t.Fatalf("expected memory pages for process 2: %s", out)
+			}
+		})
+	}
+}
+
+func TestMemparseSearchFlagsRejectedBeforeReadingArchives(t *testing.T) {
+	savedPID, savedSearch, savedRegex, savedContext := *pID, *searchPattern, *searchRegexPattern, *searchContext
+	t.Cleanup(func() {
+		*pID, *searchPattern, *searchRegexPattern, *searchContext = savedPID, savedSearch, savedRegex, savedContext
+	})
+
+	missing := filepath.Join(t.TempDir(), "missing.tar")
+
+	tests := []struct {
+		name    string
+		pid     uint32
+		search  string
+		regex   string
+		context int
+		want    string
+	}{
+		{"search and regex", 1, "needle", "need[l]e", 0, "--search and --search-regex cannot be used together"},
+		{"search without pid", 0, "needle", "", 0, "--search and --search-regex require --pid"},
+		{"regex without pid", 0, "", "need[l]e", 0, "--search and --search-regex require --pid"},
+		{"negative context", 1, "needle", "", -1, "--context cannot be negative"},
+		{"negative context without search", 0, "", "", -1, "--context cannot be negative"},
+		{"invalid regex", 1, "", "([", 0, "invalid --search-regex"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			*pID, *searchPattern, *searchRegexPattern, *searchContext = tt.pid, tt.search, tt.regex, tt.context
+			err := memparse(nil, []string{missing})
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("expected %q, got %v", tt.want, err)
 			}
 		})
 	}
