@@ -12,6 +12,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	"github.com/checkpoint-restore/checkpointctl/internal"
 	metadata "github.com/checkpoint-restore/checkpointctl/lib"
@@ -77,7 +78,32 @@ func MemParse() *cobra.Command {
 	return cmd
 }
 
+func validateSearchFlags() error {
+	if *searchContext < 0 {
+		return fmt.Errorf("--context cannot be negative")
+	}
+	if *searchPattern == "" && *searchRegexPattern == "" {
+		return nil
+	}
+	if *searchPattern != "" && *searchRegexPattern != "" {
+		return fmt.Errorf("--search and --search-regex cannot be used together")
+	}
+	if *pID == 0 {
+		return fmt.Errorf("--search and --search-regex require --pid")
+	}
+	if *searchRegexPattern != "" {
+		if _, err := regexp.Compile(*searchRegexPattern); err != nil {
+			return fmt.Errorf("invalid --search-regex: %w", err)
+		}
+	}
+	return nil
+}
+
 func memparse(cmd *cobra.Command, args []string) error {
+	if err := validateSearchFlags(); err != nil {
+		return err
+	}
+
 	requiredFiles := []string{
 		metadata.SpecDumpFile, metadata.ConfigDumpFile,
 		filepath.Join(metadata.CheckpointDirectory, "inventory.img"),

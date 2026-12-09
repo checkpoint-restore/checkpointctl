@@ -755,7 +755,7 @@ function teardown() {
 	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
 	checkpointctl memparse --search=PATH --context=-1 "$TEST_TMP_DIR2"/test.tar --pid=1
 	[ "$status" -eq 1 ]
-	[[ ${lines[0]} == *"context size cannot be negative"* ]]
+	[[ ${lines[0]} == *"--context cannot be negative"* ]]
 }
 
 @test "Run checkpointctl memparse with --search=NON_EXISTING_PATTERN" {
