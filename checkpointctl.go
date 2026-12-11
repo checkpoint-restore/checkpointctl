@@ -4,6 +4,7 @@ package main
 
 import (
 	"os"
+	"strings"
 
 	cmd "github.com/checkpoint-restore/checkpointctl/cmd"
 	"github.com/spf13/cobra"
@@ -34,10 +35,12 @@ func main() {
 	// Discover and register external plugins from PATH.
 	// Plugins are executables named checkpointctl-<name> where <name>
 	// becomes a subcommand. Built-in commands take precedence.
+	rootCommand.InitDefaultHelpCmd()
+	rootCommand.InitDefaultCompletionCmd()
 	builtinCommands := getBuiltinCommandNames(rootCommand)
 	for _, plugin := range cmd.DiscoverPlugins() {
 		// Skip plugins that would shadow built-in commands
-		if builtinCommands[plugin.Name] {
+		if shadowsBuiltin(builtinCommands, plugin.Name) {
 			continue
 		}
 		rootCommand.AddCommand(cmd.CreatePluginCommand(plugin))
@@ -57,4 +60,10 @@ func getBuiltinCommandNames(root *cobra.Command) map[string]bool {
 		names[c.Name()] = true
 	}
 	return names
+}
+
+// shadowsBuiltin reports whether a plugin name would replace a built-in command.
+// Cobra adds the hidden __complete commands only in Execute, so they are matched by prefix.
+func shadowsBuiltin(builtins map[string]bool, name string) bool {
+	return builtins[name] || strings.HasPrefix(name, "__")
 }
