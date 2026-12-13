@@ -30,6 +30,9 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
+// pageSize is the page size the test checkpoints are built with.
+var pageSize = os.Getpagesize()
+
 // Run each command in a separate process: the CLI's flags are package globals.
 func TestCompressionCommand(t *testing.T) {
 	encoded := os.Getenv("CHECKPOINTCTL_COMPRESSION_COMMAND")

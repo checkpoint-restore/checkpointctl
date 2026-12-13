@@ -85,12 +85,21 @@ func Inspect() *cobra.Command {
 		false,
 		"Show metadata about the container",
 	)
+	flags.IntVar(
+		pageSizeFlag,
+		"page-size",
+		0,
+		"Page size of the system the checkpoint was taken on (default: calculated from the checkpoint)",
+	)
 
 	return cmd
 }
 
 func inspect(cmd *cobra.Command, args []string) error {
 	if err := validateFormat(); err != nil {
+		return err
+	}
+	if err := validatePageSize(); err != nil {
 		return err
 	}
 

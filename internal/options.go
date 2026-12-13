@@ -17,4 +17,5 @@ var (
 	SearchRegexPattern string
 	SearchContext      int
 	Metadata           bool
+	PageSize           int
 )
