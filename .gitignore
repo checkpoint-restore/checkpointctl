@@ -4,5 +4,6 @@ checkpointctl.coverage
 junit.xml
 test/piggie/piggie
 test/lib-size/lib-size-test
+test/set-pagesize/set-pagesize
 test/test-imgs
 test/test-imgs-diff
