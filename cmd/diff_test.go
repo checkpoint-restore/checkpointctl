@@ -434,6 +434,20 @@ func TestCompareProcessTreesModifiedCmdline(t *testing.T) {
 	}
 }
 
+func TestCompareProcessTreesModifiedCommand(t *testing.T) {
+	treeA := &internal.PsNode{PID: 1, Comm: "entrypoint.sh"}
+	treeB := &internal.PsNode{PID: 1, Comm: "server"}
+
+	result := compareProcessTrees(treeA, treeB)
+
+	if len(result.Modified) != 1 || result.Modified[0].Command != "server" {
+		t.Errorf("Expected PID 1 to be modified, got %+v", result.Modified)
+	}
+	if len(result.Unchanged) != 0 {
+		t.Errorf("Expected 0 unchanged, got %+v", result.Unchanged)
+	}
+}
+
 // cmdline change without --ps-tree-cmd
 func TestCompareProcessTreesCmdlineIgnoredByDefault(t *testing.T) {
 	prev := internal.PsTreeCmd
