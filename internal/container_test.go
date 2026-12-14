@@ -4,7 +4,9 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -482,5 +484,67 @@ func TestUntarFilesGNUSparse(t *testing.T) {
 	copy(want[1024:], data)
 	if !bytes.Equal(got, want) {
 		t.Errorf("extracted %d bytes, want %d bytes with data at offset 1024", len(got), len(want))
+	}
+}
+
+func TestIsFileInArchiveReadErrorIncludesPath(t *testing.T) {
+	base := t.TempDir()
+
+	var notTar bytes.Buffer
+	gw := gzip.NewWriter(&notTar)
+	if _, err := gw.Write([]byte("hello\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	validPath := filepath.Join(base, "valid.tar")
+	writeOrderedTestArchive(t, validPath, []testTarEntry{
+		regular("checkpoint/core-1.img", "core"),
+	})
+	corrupted, err := os.ReadFile(validPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Overwrite part of the first header so its checksum no longer matches.
+	copy(corrupted[2:], "corrupted!")
+
+	tests := []struct {
+		name    string
+		content []byte
+		wantErr error
+	}{
+		{
+			name:    "gzip-not-tar.tar.gz",
+			content: notTar.Bytes(),
+			wantErr: io.ErrUnexpectedEOF,
+		},
+		{
+			name:    "corrupted.tar",
+			content: corrupted,
+			wantErr: tar.ErrHeader,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			archivePath := filepath.Join(base, tt.name)
+			if err := os.WriteFile(archivePath, tt.content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err := isFileInArchive(archivePath, "checkpoint", true)
+			if err == nil {
+				t.Fatal("expected an error, got nil")
+			}
+			want := "failed to read checkpoint archive " + archivePath + ": "
+			if !strings.HasPrefix(err.Error(), want) {
+				t.Errorf("error = %q, want prefix %q", err, want)
+			}
+			if !errors.Is(err, tt.wantErr) {
+				t.Errorf("error = %v, want it to wrap %v", err, tt.wantErr)
+			}
+		})
 	}
 }
