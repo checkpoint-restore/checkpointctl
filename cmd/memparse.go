@@ -24,8 +24,6 @@ import (
 // to read for each output line when printing memory pages content in hexdump-like format.
 const chunkSize = 16
 
-var pageSize = os.Getpagesize()
-
 func MemParse() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "memparse",
@@ -74,6 +72,12 @@ func MemParse() *cobra.Command {
 		0,
 		"Print the specified number of bytes surrounding each match",
 	)
+	flags.IntVar(
+		pageSizeFlag,
+		"page-size",
+		0,
+		"Page size of the system the checkpoint was taken on (default: calculated from the checkpoint)",
+	)
 
 	return cmd
 }
@@ -101,6 +105,9 @@ func validateSearchFlags() error {
 
 func memparse(cmd *cobra.Command, args []string) error {
 	if err := validateSearchFlags(); err != nil {
+		return err
+	}
+	if err := validatePageSize(); err != nil {
 		return err
 	}
 
@@ -177,9 +184,8 @@ func showProcessMemorySizeTables(tasks []internal.Task) error {
 			return nil
 		}
 
-		memReader, err := crit.NewMemoryReader(
-			filepath.Join(checkpointOutputDir, metadata.CheckpointDirectory),
-			root.PID, pageSize,
+		memReader, size, err := internal.NewMemoryReader(
+			filepath.Join(checkpointOutputDir, metadata.CheckpointDirectory), root.PID,
 		)
 		if err != nil {
 			return err
@@ -194,15 +200,15 @@ func showProcessMemorySizeTables(tasks []internal.Task) error {
 			// older checkpoints. This counts memory pages before compression.
 			pages := crit.PagemapPageCount(entry)
 
-			// Each page adds pageSize bytes to memSize. MaxInt64 is the largest
+			// Each page adds size bytes to memSize. MaxInt64 is the largest
 			// byte total we can store. Subtract the bytes already counted, then
-			// divide by pageSize to find how many more pages fit. Check this limit
+			// divide by size to find how many more pages fit. Check this limit
 			// before multiplying or adding to avoid an incorrect total from overflow.
-			if pages > uint64((math.MaxInt64-memSize)/int64(pageSize)) {
+			if pages > uint64((math.MaxInt64-memSize)/int64(size)) {
 				return fmt.Errorf("memory size for PID %d exceeds supported size", root.PID)
 			}
 
-			memSize += int64(pages) * int64(pageSize)
+			memSize += int64(pages) * int64(size)
 		}
 
 		shmemSize, err := memReader.GetShmemSize()
@@ -277,9 +283,8 @@ func printProcessMemoryPages(task internal.Task) error {
 		}
 	}
 
-	memReader, err := crit.NewMemoryReader(
-		filepath.Join(task.OutputDir, metadata.CheckpointDirectory),
-		*pID, pageSize,
+	memReader, size, err := internal.NewMemoryReader(
+		filepath.Join(task.OutputDir, metadata.CheckpointDirectory), *pID,
 	)
 	if err != nil {
 		return err
@@ -326,16 +331,16 @@ func printProcessMemoryPages(task internal.Task) error {
 
 		// The end address is the start address plus the number of bytes.
 		// Subtract start from the largest uint64 address, then divide by
-		// pageSize to find how many pages fit. Check before multiplying or
+		// size to find how many pages fit. Check before multiplying or
 		// adding so an overflow cannot wrap the end address back to a low value.
-		if pages > (math.MaxUint64-start)/uint64(pageSize) {
+		if pages > (math.MaxUint64-start)/uint64(size) {
 			return fmt.Errorf("memory range at %#x overflows", start)
 		}
 
-		end := start + uint64(pageSize)*pages
+		end := start + uint64(size)*pages
 		buf, err := memReader.GetMemPages(start, end)
 		if err != nil {
-			return err
+			return internal.PageSizeHint(err, size)
 		}
 
 		hexdump(output, buf, start, compact)
@@ -408,9 +413,8 @@ func printMemorySearchResultForPID(task internal.Task) error {
 		return fmt.Errorf("process %d has no memory pages (task state is zombie or dead)", ps.PID)
 	}
 
-	memReader, err := crit.NewMemoryReader(
-		filepath.Join(task.OutputDir, metadata.CheckpointDirectory),
-		*pID, pageSize,
+	memReader, size, err := internal.NewMemoryReader(
+		filepath.Join(task.OutputDir, metadata.CheckpointDirectory), *pID,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create memory reader: %w", err)
@@ -432,7 +436,7 @@ func printMemorySearchResultForPID(task internal.Task) error {
 
 	results, err := memReader.SearchPattern(pattern, escapeRegExpCharacters, *searchContext, 0)
 	if err != nil {
-		return fmt.Errorf("failed to search pattern in memory: %w", err)
+		return fmt.Errorf("failed to search pattern in memory: %w", internal.PageSizeHint(err, size))
 	}
 	if err := printCRIUCompression(task); err != nil {
 		return err
