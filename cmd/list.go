@@ -5,10 +5,13 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/checkpoint-restore/checkpointctl/internal"
@@ -48,11 +51,51 @@ func list(cmd *cobra.Command, args []string) error {
 	}
 
 	var rows [][]string
+	var errs []error
 
 	for _, checkpointPath := range allPaths {
-		files, err := filepath.Glob(filepath.Join(checkpointPath, "checkpoint-*"))
+		cleanPath := filepath.Clean(checkpointPath)
+		info, err := os.Stat(cleanPath)
 		if err != nil {
-			return err
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			errs = append(errs, err)
+			continue
+		}
+		if !info.IsDir() {
+			errs = append(errs, fmt.Errorf("%s: not a directory", cleanPath))
+			continue
+		}
+
+		dir, err := os.Open(cleanPath)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			errs = append(errs, err)
+			continue
+		}
+
+		names, readErr := dir.Readdirnames(-1)
+		closeErr := dir.Close()
+		if readErr != nil {
+			errs = append(errs, readErr)
+		}
+		if closeErr != nil {
+			errs = append(errs, closeErr)
+		}
+		if len(names) == 0 {
+			continue
+		}
+
+		slices.Sort(names)
+
+		var files []string
+		for _, name := range names {
+			if strings.HasPrefix(name, "checkpoint-") {
+				files = append(files, filepath.Join(cleanPath, name))
+			}
 		}
 
 		if len(files) == 0 {
@@ -83,13 +126,15 @@ func list(cmd *cobra.Command, args []string) error {
 	}
 
 	if !showTable {
-		fmt.Printf("No checkpoints found in %v\n", allPaths)
-		return nil
+		if len(errs) == 0 {
+			fmt.Printf("No checkpoints found in %v\n", allPaths)
+		}
+		return errors.Join(errs...)
 	}
 
 	internal.WriteTableHeader(w, header)
 	internal.WriteTableRows(w, rows)
 
 	w.Flush()
-	return nil
+	return errors.Join(errs...)
 }

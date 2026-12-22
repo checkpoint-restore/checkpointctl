@@ -1395,3 +1395,37 @@ EOF
 
 	PATH="$ORIG_PATH"
 }
+
+@test "Run checkpointctl list with literal special-character directories" {
+	for name in "run[" "run*" "run?" "run[1]"; do
+		dir="$TEST_TMP_DIR1/$name"
+		mkdir -p "$dir"
+		cp data/list_config_spec.dump/config.dump "$TEST_TMP_DIR2"
+		cp data/list_config_spec.dump/spec.dump "$TEST_TMP_DIR2"
+		mkdir -p "$TEST_TMP_DIR2"/checkpoint
+		( cd "$TEST_TMP_DIR2" && tar cf "$dir/checkpoint-special.tar" config.dump spec.dump checkpoint )
+		checkpointctl list "$dir"
+		[ "$status" -eq 0 ]
+		[[ "$output" == *"checkpoint-special.tar"* ]]
+		rm -rf "${TEST_TMP_DIR2:?}"/*
+	done
+}
+
+@test "Run checkpointctl list continues past regular file and exits non-zero" {
+	valid_dir="$TEST_TMP_DIR1/valid"
+	bad_file="$TEST_TMP_DIR1/not-a-dir"
+	mkdir -p "$valid_dir"
+	echo "plain" > "$bad_file"
+	cp data/list_config_spec.dump/config.dump "$TEST_TMP_DIR2"
+	cp data/list_config_spec.dump/spec.dump "$TEST_TMP_DIR2"
+	mkdir -p "$TEST_TMP_DIR2"/checkpoint
+	( cd "$TEST_TMP_DIR2" && tar cf "$valid_dir/checkpoint-valid.tar" config.dump spec.dump checkpoint )
+	checkpointctl list "$valid_dir" "$bad_file"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"checkpoint-valid.tar"* ]]
+	[[ "$output" == *"not a directory"* ]]
+	checkpointctl list "$bad_file" "$valid_dir"
+	[ "$status" -ne 0 ]
+	[[ "$output" == *"checkpoint-valid.tar"* ]]
+	[[ "$output" == *"not a directory"* ]]
+}
