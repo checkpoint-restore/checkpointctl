@@ -1395,3 +1395,71 @@ EOF
 
 	PATH="$ORIG_PATH"
 }
+
+function create_fake_buildah() {
+	# Fake buildah that logs every call. "from" prints a container
+	# name and "config" fails when FAIL_CONFIG is set.
+	cat > "$TEST_TMP_DIR1"/buildah << 'EOF2'
+#!/bin/sh
+echo "$1" >> "$BUILDAH_LOG"
+case "$1" in
+    from)
+        echo "working-container"
+        ;;
+    config)
+        if [ -n "$FAIL_CONFIG" ]; then
+            echo "simulated config failure" >&2
+            exit 1
+        fi
+        ;;
+esac
+EOF2
+	chmod +x "$TEST_TMP_DIR1"/buildah
+	export BUILDAH_LOG="$TEST_TMP_DIR1"/buildah.log
+}
+
+function create_checkpoint_tar() {
+	mkdir "$TEST_TMP_DIR2"/archive
+	cp data/config.dump data/spec.dump "$TEST_TMP_DIR2"/archive
+	mkdir "$TEST_TMP_DIR2"/archive/checkpoint
+	( cd "$TEST_TMP_DIR2"/archive && tar cf "$TEST_TMP_DIR2"/test.tar . )
+}
+
+@test "Run checkpointctl build with a valid checkpoint" {
+	create_fake_buildah
+	create_checkpoint_tar
+	ORIG_PATH="$PATH"
+	PATH="$TEST_TMP_DIR1:$PATH"
+	checkpointctl build "$TEST_TMP_DIR2"/test.tar localhost/test-image
+	PATH="$ORIG_PATH"
+	[ "$status" -eq 0 ]
+	[[ "${output}" == *"Added annotation: org.criu.checkpoint.container.name="* ]]
+	[ "$(tr '\n' ' ' < "$BUILDAH_LOG")" = "from add config commit rm " ]
+}
+
+@test "Run checkpointctl build fails when the annotations cannot be set" {
+	create_fake_buildah
+	create_checkpoint_tar
+	ORIG_PATH="$PATH"
+	PATH="$TEST_TMP_DIR1:$PATH"
+	FAIL_CONFIG=1 checkpointctl build "$TEST_TMP_DIR2"/test.tar localhost/test-image
+	PATH="$ORIG_PATH"
+	[ "$status" -eq 1 ]
+	[[ "${output}" == *"setting checkpoint annotations failed"* ]]
+	[[ "${output}" != *"created successfully"* ]]
+	# The image must not be committed, but the container is removed
+	[ "$(tr '\n' ' ' < "$BUILDAH_LOG")" = "from add config rm " ]
+}
+
+@test "Run checkpointctl build with an archive that is not a checkpoint" {
+	create_fake_buildah
+	echo "not a checkpoint" > "$TEST_TMP_DIR2"/file.txt
+	( cd "$TEST_TMP_DIR2" && tar cf "$TEST_TMP_DIR2"/test.tar file.txt )
+	ORIG_PATH="$PATH"
+	PATH="$TEST_TMP_DIR1:$PATH"
+	checkpointctl build "$TEST_TMP_DIR2"/test.tar localhost/test-image
+	PATH="$ORIG_PATH"
+	[ "$status" -eq 1 ]
+	# buildah must not be called at all
+	[ ! -e "$BUILDAH_LOG" ]
+}
