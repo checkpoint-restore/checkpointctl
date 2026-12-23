@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 
 	metadata "github.com/checkpoint-restore/checkpointctl/lib"
@@ -23,6 +25,9 @@ func NewImageBuilder(imageName, checkpointPath string) *ImageBuilder {
 		checkpointPath: checkpointPath,
 	}
 }
+
+// runBuildah runs buildah. Tests replace it to check which commands are run.
+var runBuildah = runBuildahCommand
 
 func runBuildahCommand(args ...string) (string, error) {
 	cmd := exec.Command("buildah", args...)
@@ -41,8 +46,15 @@ func runBuildahCommand(args ...string) (string, error) {
 }
 
 func (ic *ImageBuilder) CreateImageFromCheckpoint(ctx context.Context) error {
-	// Step 1: Create a new container from scratch
-	newContainer, err := runBuildahCommand("from", "scratch")
+	// Step 1: Read the checkpoint annotations first, so an archive that
+	// is not a container checkpoint fails before buildah copies it.
+	checkpointImageAnnotations, err := ic.getCheckpointAnnotations()
+	if err != nil {
+		return fmt.Errorf("extracting checkpoint annotations failed: %w", err)
+	}
+
+	// Step 2: Create a new container from scratch
+	newContainer, err := runBuildah("from", "scratch")
 	if err != nil {
 		return fmt.Errorf("creating container failed: %w", err)
 	}
@@ -51,36 +63,39 @@ func (ic *ImageBuilder) CreateImageFromCheckpoint(ctx context.Context) error {
 	// Ensure the container is removed in case of failure
 	defer func() {
 		if newContainer != "" {
-			_, err := runBuildahCommand("rm", newContainer)
+			_, err := runBuildah("rm", newContainer)
 			if err != nil {
 				fmt.Printf("Warning: failed to remove container %s: %v\n", newContainer, err)
 			}
 		}
 	}()
 
-	// Step 2: Add checkpoint files to the container
-	_, err = runBuildahCommand("add", newContainer, ic.checkpointPath)
+	// Step 3: Add checkpoint files to the container
+	_, err = runBuildah("add", newContainer, ic.checkpointPath)
 	if err != nil {
 		return fmt.Errorf("adding files to container failed: %w", err)
 	}
 
-	// Step 3: Apply checkpoint annotations
-	checkpointImageAnnotations, err := ic.getCheckpointAnnotations()
-	if err != nil {
-		return fmt.Errorf("extracting checkpoint annotations failed: %w", err)
+	// Step 4: Apply all checkpoint annotations in one call. Without them
+	// the image is not recognized as a checkpoint, so do not commit it
+	// if this fails.
+	keys := slices.Sorted(maps.Keys(checkpointImageAnnotations))
+
+	configArgs := []string{"config"}
+	for _, key := range keys {
+		configArgs = append(configArgs, "--annotation", fmt.Sprintf("%s=%s", key, checkpointImageAnnotations[key]))
+	}
+	configArgs = append(configArgs, newContainer)
+
+	if _, err := runBuildah(configArgs...); err != nil {
+		return fmt.Errorf("setting checkpoint annotations failed: %w", err)
+	}
+	for _, key := range keys {
+		fmt.Printf("Added annotation: %s=%s\n", key, checkpointImageAnnotations[key])
 	}
 
-	for key, value := range checkpointImageAnnotations {
-		_, err := runBuildahCommand("config", "--annotation", fmt.Sprintf("%s=%s", key, value), newContainer)
-		if err != nil {
-			fmt.Printf("Error setting annotation %s=%s: %v\n", key, value, err)
-		} else {
-			fmt.Printf("Added annotation: %s=%s\n", key, value)
-		}
-	}
-
-	// Step 4: Commit the container to an image
-	_, err = runBuildahCommand("commit", newContainer, ic.imageName)
+	// Step 5: Commit the container to an image
+	_, err = runBuildah("commit", newContainer, ic.imageName)
 	if err != nil {
 		return fmt.Errorf("committing container annotations failed: %w", err)
 	}
