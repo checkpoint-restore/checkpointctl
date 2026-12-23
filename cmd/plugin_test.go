@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestDiscoverPlugins(t *testing.T) {
@@ -163,5 +164,26 @@ func TestCreatePluginCommandWithoutDescription(t *testing.T) {
 
 	if !cmd.DisableFlagParsing {
 		t.Error("Expected DisableFlagParsing to be true")
+	}
+}
+
+// A plugin that ignores --plugin-description and starts a child process
+// keeps stdout open after the timeout kills it. The description lookup
+// must still return shortly after the timeout.
+func TestGetPluginDescriptionTimeoutWithChildProcess(t *testing.T) {
+	pluginPath := filepath.Join(t.TempDir(), "checkpointctl-slow")
+	if err := os.WriteFile(pluginPath, []byte("#!/bin/sh\nsleep 5\necho slow\n"), 0o755); err != nil {
+		t.Fatalf("Failed to create test plugin: %v", err)
+	}
+
+	start := time.Now()
+	desc := getPluginDescription(pluginPath)
+	elapsed := time.Since(start)
+
+	if desc != "" {
+		t.Errorf("Expected no description, got '%s'", desc)
+	}
+	if limit := 2 * time.Second; elapsed > limit {
+		t.Errorf("getPluginDescription took %v, want less than %v", elapsed, limit)
 	}
 }
