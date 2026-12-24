@@ -51,6 +51,15 @@ but not compression of the archive. JSON output keeps this value in `total_size`
 *--format*=_FORMAT_::
   Specify output format: tree or json (default "tree")
 
+*--page-size*=_SIZE_::
+  Page size used with *--ps-tree-cmd* and *--ps-tree-env*: the page size
+  of the system the checkpoints were taken on. By default it is
+  calculated from the memory images of the process. If they don't give a
+  valid page size, `AT_PAGESZ` from the saved auxiliary vector of the
+  process is used, and else the page size of the host. _SIZE_ must be a
+  power of 2 from 4096 to 4194304. It is an error if _SIZE_ differs from
+  the page size of the memory images.
+
 *--ps-tree-cmd*::
   Include full command lines in process tree diff
 

@@ -816,6 +816,118 @@ function teardown() {
 	[[ ${lines[0]} == *"no process with PID 9999"* ]]
 }
 
+# Copy the images memparse --pid needs, with mm-*.img, to TEST_TMP_DIR1.
+function copy_memory_images() {
+	cp data/config.dump \
+		data/spec.dump "$TEST_TMP_DIR1"
+	mkdir "$TEST_TMP_DIR1"/checkpoint
+	cp test-imgs/pstree.img \
+		test-imgs/core-*.img \
+		test-imgs/pagemap-*.img \
+		test-imgs/pages-*.img \
+		test-imgs/mm-*.img "$TEST_TMP_DIR1"/checkpoint
+}
+
+# Set AT_PAGESZ in the saved auxiliary vector of every process, or remove it.
+function set_saved_page_size() {
+	for img in "$TEST_TMP_DIR1"/checkpoint/mm-*.img; do
+		set-pagesize/set-pagesize "$img" "$1"
+	done
+}
+
+# A page size larger than the host's.
+function larger_page_size() {
+	echo $(($(getconf PAGESIZE) * 16))
+}
+
+@test "Run checkpointctl memparse, inspect and diff with --page-size=3000" {
+	copy_memory_images
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse --page-size=3000 "$TEST_TMP_DIR2"/test.tar
+	[ "$status" -eq 1 ]
+	[[ ${lines[0]} == *"power of 2"* ]]
+	checkpointctl inspect --page-size=3000 "$TEST_TMP_DIR2"/test.tar
+	[ "$status" -eq 1 ]
+	[[ ${lines[0]} == *"power of 2"* ]]
+	checkpointctl diff --page-size=3000 "$TEST_TMP_DIR2"/test.tar "$TEST_TMP_DIR2"/test.tar
+	[ "$status" -eq 1 ]
+	[[ ${lines[0]} == *"power of 2"* ]]
+}
+
+@test "Run checkpointctl memparse with --page-size set to the host page size" {
+	copy_memory_images
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 0 ]
+	expected="$output"
+	checkpointctl memparse --page-size="$(getconf PAGESIZE)" "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 0 ]
+	[ "$output" = "$expected" ]
+}
+
+@test "Run checkpointctl memparse with --page-size set to a larger page size" {
+	copy_memory_images
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse --page-size="$(larger_page_size)" "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 1 ]
+	[[ ${lines[0]} == *"--page-size $(larger_page_size) does not match the checkpoint"* ]]
+}
+
+@test "Run checkpointctl memparse with a larger page size saved in the checkpoint" {
+	copy_memory_images
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 0 ]
+	expected="$output"
+	set_saved_page_size "$(larger_page_size)"
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Warning: "*"AT_PAGESZ $(larger_page_size) of process 1 differs from the page size $(getconf PAGESIZE)"* ]]
+	[ "$(grep -v '^Warning:' <<<"$output")" = "$expected" ]
+}
+
+@test "Run checkpointctl memparse with a wrong page size saved for one process" {
+	copy_memory_images
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar
+	[ "$status" -eq 0 ]
+	expected="$(sort <<<"$output")"
+	set-pagesize/set-pagesize "$TEST_TMP_DIR1"/checkpoint/mm-8.img $(($(getconf PAGESIZE) * 2))
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Warning: "*"of process 8 differs"* ]]
+	[ "$(grep -v '^Warning:' <<<"$output" | sort)" = "$expected" ]
+}
+
+@test "Run checkpointctl memparse with an invalid page size saved in the checkpoint" {
+	copy_memory_images
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 0 ]
+	expected="$output"
+	set_saved_page_size 1024
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 0 ]
+	[[ "$output" == *"Warning: "*"AT_PAGESZ 1024 of process 1 differs"* ]]
+	[ "$(grep -v '^Warning:' <<<"$output")" = "$expected" ]
+}
+
+@test "Run checkpointctl memparse without a page size saved in the checkpoint" {
+	copy_memory_images
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 0 ]
+	expected="$output"
+	set_saved_page_size remove
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/test.tar . )
+	checkpointctl memparse "$TEST_TMP_DIR2"/test.tar --pid=1
+	[ "$status" -eq 0 ]
+	[ "$output" = "$expected" ]
+}
+
 @test "Run checkpointctl inspect with json format" {
 	cp data/config.dump data/spec.dump test-imgs/stats-dump "$TEST_TMP_DIR1"
 	mkdir "$TEST_TMP_DIR1"/checkpoint

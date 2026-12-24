@@ -30,6 +30,9 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
+// pageSize is the page size the test checkpoints are built with.
+var pageSize = os.Getpagesize()
+
 // Run each command in a separate process: the CLI's flags are package globals.
 func TestCompressionCommand(t *testing.T) {
 	encoded := os.Getenv("CHECKPOINTCTL_COMPRESSION_COMMAND")
@@ -141,6 +144,8 @@ type compressionFixtureOptions struct {
 	compressed bool
 	legacy     bool
 	blockPages int
+	// savedPageSize, if set, is stored as AT_PAGESZ in the saved auxiliary vector
+	savedPageSize int
 }
 
 const (
@@ -251,6 +256,9 @@ func newCompressionFixture(t *testing.T, options compressionFixtureOptions) *com
 		}
 		completeRequired(area.ProtoReflect())
 		memory.Vmas = append(memory.Vmas, area)
+	}
+	if options.savedPageSize != 0 {
+		memory.MmSavedAuxv = []uint64{6, uint64(options.savedPageSize), 0, 0}
 	}
 	fixture.files["checkpoint/mm-1.img"] = compressionImage(t, "MM", memory)
 
