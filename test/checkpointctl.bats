@@ -147,7 +147,7 @@ function teardown() {
 	dd if=/dev/urandom of="$TEST_TMP_DIR2"/test.tar bs=1 count=10 seek=2 conv=notrunc
 	checkpointctl show "$TEST_TMP_DIR2"/test.tar
 	[ "$status" -eq 1 ]
-	[[ ${lines[0]} == *"Error: archive/tar: invalid tar header"* ]]
+	[[ ${lines[0]} == *"Error: failed to read checkpoint archive $TEST_TMP_DIR2/test.tar: archive/tar: invalid tar header"* ]]
 }
 
 @test "Run checkpointctl show with tar file compressed and corrupted" {
@@ -158,7 +158,19 @@ function teardown() {
 	dd if=/dev/urandom of="$TEST_TMP_DIR2"/test.tar.gz bs=1 count=10 seek=2 conv=notrunc
 	checkpointctl show "$TEST_TMP_DIR2"/test.tar.gz
 	[ "$status" -eq 1 ]
-	[[ ${lines[0]} == *"Error: unexpected EOF"* ]]
+	[[ ${lines[0]} == *"Error: failed to read checkpoint archive $TEST_TMP_DIR2/test.tar.gz: unexpected EOF"* ]]
+}
+
+@test "Run checkpointctl show with valid and corrupted tar files" {
+	cp data/config.dump "$TEST_TMP_DIR1"
+	cp data/spec.dump "$TEST_TMP_DIR1"
+	mkdir "$TEST_TMP_DIR1"/checkpoint
+	( cd "$TEST_TMP_DIR1" && tar cf "$TEST_TMP_DIR2"/valid.tar . )
+	cp "$TEST_TMP_DIR2"/valid.tar "$TEST_TMP_DIR2"/corrupted.tar
+	dd if=/dev/urandom of="$TEST_TMP_DIR2"/corrupted.tar bs=1 count=10 seek=2 conv=notrunc
+	checkpointctl show "$TEST_TMP_DIR2"/valid.tar "$TEST_TMP_DIR2"/corrupted.tar
+	[ "$status" -eq 1 ]
+	[[ ${lines[0]} == *"Error: failed to read checkpoint archive $TEST_TMP_DIR2/corrupted.tar: archive/tar: invalid tar header"* ]]
 }
 
 @test "Run checkpointctl show with tar file and rootfs-diff tar file" {
