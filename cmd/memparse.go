@@ -381,18 +381,14 @@ func hexdump(out io.Writer, buf *bytes.Buffer, vaddr uint64, compact bool) {
 
 // generateHexAndAscii takes a byte slice and generates its hexadecimal and ASCII representations.
 func generateHexAndAscii(data []byte) (string, string) {
-	var hex, ascii string
-	for i := 0; i < len(data); i++ {
-		if data[i] < 32 || data[i] >= 127 {
-			ascii += "."
-			hex += fmt.Sprintf("%02x ", data[i])
-		} else {
-			ascii += string(data[i])
-			hex += fmt.Sprintf("%02x ", data[i])
+	ascii := bytes.Clone(data)
+	for i, b := range ascii {
+		if b < 32 || b >= 127 {
+			ascii[i] = '.'
 		}
 	}
 
-	return hex, ascii
+	return fmt.Sprintf("% x ", data), string(ascii)
 }
 
 // Searches for a pattern in the memory of a given PID and prints the results.
