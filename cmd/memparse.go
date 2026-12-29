@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -316,11 +317,17 @@ func printProcessMemoryPages(task internal.Task) error {
 		return err
 	}
 
-	fmt.Fprintln(output, "Address           Hexadecimal                                       ASCII            ")
-	fmt.Fprintln(output, "-------------------------------------------------------------------------------------")
+	out := bufio.NewWriter(output)
+	fmt.Fprintln(out, "Address           Hexadecimal                                       ASCII            ")
+	fmt.Fprintln(out, "-------------------------------------------------------------------------------------")
 
 	pagemapEntries := memReader.GetPagemapEntries()
 	for _, entry := range pagemapEntries {
+		// Flush first, so a failed read does not lose earlier output.
+		if err := out.Flush(); err != nil {
+			return err
+		}
+
 		start := entry.GetVaddr()
 		pages := crit.PagemapPageCount(entry)
 
@@ -338,9 +345,9 @@ func printProcessMemoryPages(task internal.Task) error {
 			return err
 		}
 
-		hexdump(output, buf, start, compact)
+		hexdump(out, buf, start, compact)
 	}
-	return nil
+	return out.Flush()
 }
 
 // hexdump generates a hexdump of the buffer 'buf' starting at the virtual address 'start'
