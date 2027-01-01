@@ -232,6 +232,8 @@ type CheckpointMetadata struct {
 type CheckpointSize struct {
 	TotalSize       int64 `json:"total_size"`
 	MemoryPagesSize int64 `json:"memory_pages_size"`
+
+	AmdGpuMemoryPagesSize int64 `json:"amd_gpu_memory_pages_size,omitempty"`
 }
 
 type FileDescriptorEntry struct {
@@ -297,6 +299,8 @@ type FileInfo struct {
 type MemoryDiff struct {
 	SizeChangeBytes int64   `json:"size_change_bytes"`
 	SizeChangeMB    float64 `json:"size_change_mb"`
+
+	AmdGpuSizeChangeBytes int64 `json:"amd_gpu_size_change_bytes,omitempty"`
 }
 
 type SocketDiff struct {
@@ -353,6 +357,8 @@ func computeDiff(metadataA, metadataB CheckpointMetadata) *DiffResult {
 	result.MemoryChanges = &MemoryDiff{
 		SizeChangeBytes: sizeChange,
 		SizeChangeMB:    float64(sizeChange) / 1024 / 1024,
+		AmdGpuSizeChangeBytes: metadataB.CheckpointSize.AmdGpuMemoryPagesSize -
+			metadataA.CheckpointSize.AmdGpuMemoryPagesSize,
 	}
 
 	// Generate summary
@@ -652,6 +658,11 @@ func generateSummary(result *DiffResult) string {
 		summary += fmt.Sprintf("\nStored page images: %+.2f MiB", result.MemoryChanges.SizeChangeMB)
 	}
 
+	if result.MemoryChanges != nil && result.MemoryChanges.AmdGpuSizeChangeBytes != 0 {
+		summary += fmt.Sprintf("\nAMD GPU page images: %+.2f MiB",
+			float64(result.MemoryChanges.AmdGpuSizeChangeBytes)/1024/1024)
+	}
+
 	return summary
 }
 
@@ -683,12 +694,19 @@ func renderTreeDiff(result *DiffResult) {
 	// Memory changes
 	if result.MemoryChanges != nil {
 		fmt.Println("┌─ Stored Page-Image Changes ──────────────────────────────────┐")
-		if result.MemoryChanges.SizeChangeBytes > 0 {
+		gpuChange := result.MemoryChanges.AmdGpuSizeChangeBytes
+		switch {
+		case result.MemoryChanges.SizeChangeBytes > 0:
 			fmt.Printf("│ ↑ Increased by %.2f MiB\n", result.MemoryChanges.SizeChangeMB)
-		} else if result.MemoryChanges.SizeChangeBytes < 0 {
+		case result.MemoryChanges.SizeChangeBytes < 0:
 			fmt.Printf("│ ↓ Decreased by %.2f MiB\n", -result.MemoryChanges.SizeChangeMB)
-		} else {
+		case gpuChange == 0:
 			fmt.Println("│ = No change")
+		}
+		if gpuChange > 0 {
+			fmt.Printf("│ ↑ AMD GPU increased by %.2f MiB\n", float64(gpuChange)/1024/1024)
+		} else if gpuChange < 0 {
+			fmt.Printf("│ ↓ AMD GPU decreased by %.2f MiB\n", float64(-gpuChange)/1024/1024)
 		}
 		fmt.Println("└──────────────────────────────────────────────────────────────┘")
 	}

@@ -1045,3 +1045,17 @@ func TestCompareSocketsDeterministicOrderSameLocalEndpoint(t *testing.T) {
 		t.Errorf("Unchanged sockets not sorted by destination port: %d, %d", first.Unchanged[0].DstPort, first.Unchanged[1].DstPort)
 	}
 }
+
+func TestComputeDiffAmdGpuMemory(t *testing.T) {
+	a := CheckpointMetadata{CheckpointSize: CheckpointSize{AmdGpuMemoryPagesSize: 1 << 20}}
+	b := CheckpointMetadata{CheckpointSize: CheckpointSize{AmdGpuMemoryPagesSize: 100 << 20}}
+
+	result := computeDiff(a, b)
+
+	if got, want := result.MemoryChanges.AmdGpuSizeChangeBytes, int64(99<<20); got != want {
+		t.Errorf("AMD GPU size change = %d, want %d", got, want)
+	}
+	if !strings.Contains(result.Summary, "AMD GPU page images: +99.00 MiB") {
+		t.Errorf("summary does not report the GPU change: %q", result.Summary)
+	}
+}
