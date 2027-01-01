@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	pluginPrefix              = "checkpointctl-"
-	pluginDescriptionFlag     = "--plugin-description"
-	pluginDescriptionTimeout  = 500 * time.Millisecond
-	pluginDescriptionExitCode = 42
+	pluginPrefix               = "checkpointctl-"
+	pluginDescriptionFlag      = "--plugin-description"
+	pluginDescriptionTimeout   = 500 * time.Millisecond
+	pluginDescriptionWaitDelay = 100 * time.Millisecond
+	pluginDescriptionExitCode  = 42
 )
 
 // Plugin represents a discovered external plugin.
@@ -38,6 +39,10 @@ func getPluginDescription(pluginPath string) string {
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, pluginPath, pluginDescriptionFlag)
+	// The timeout kills only the plugin process. A child process it
+	// started can keep stdout open, and Output() would wait for it to
+	// exit. Stop waiting for the output shortly after that.
+	cmd.WaitDelay = pluginDescriptionWaitDelay
 	output, err := cmd.Output()
 	// Plugin must exit with code 42 to indicate it supports --plugin-description
 	if err != nil {
