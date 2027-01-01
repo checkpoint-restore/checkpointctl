@@ -72,12 +72,21 @@ Example:
 		false,
 		"Show entries that are identical between the two checkpoints",
 	)
+	flags.IntVar(
+		pageSizeFlag,
+		"page-size",
+		0,
+		"Page size of the system the checkpoints were taken on (default: calculated from the checkpoint)",
+	)
 
 	return cmd
 }
 
 func diff(cmd *cobra.Command, args []string) error {
 	if err := validateFormat(); err != nil {
+		return err
+	}
+	if err := validatePageSize(); err != nil {
 		return err
 	}
 

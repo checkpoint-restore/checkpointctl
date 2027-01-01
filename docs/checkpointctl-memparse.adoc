@@ -32,6 +32,14 @@ The memory pages being read must be present in the archive.
 *-o, --output*=_FILE_::
   Specify the output file to be written to
 
+*--page-size*=_SIZE_::
+  Page size of the system the checkpoint was taken on. By default it is
+  calculated from the memory images of the process. If they don't give a
+  valid page size, `AT_PAGESZ` from the saved auxiliary vector of the
+  process is used, and else the page size of the host. _SIZE_ must be a
+  power of 2 from 4096 to 4194304. It is an error if _SIZE_ differs from
+  the page size of the memory images.
+
 *-p, --pid*=_PID_::
   Specify the PID of a process to analyze
 

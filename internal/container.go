@@ -18,12 +18,9 @@ import (
 	"time"
 
 	metadata "github.com/checkpoint-restore/checkpointctl/lib"
-	"github.com/checkpoint-restore/go-criu/v8/crit"
 	spec "github.com/opencontainers/runtime-spec/specs-go"
 	"go.podman.io/storage/pkg/archive"
 )
-
-var pageSize = os.Getpagesize()
 
 type containerMetadata struct {
 	Name    string `json:"name,omitempty"`
@@ -335,6 +332,41 @@ func extractFile(root *os.Root, name string, r io.Reader) error {
 	return nil
 }
 
+// extractedArchive is the archive a checkpoint directory was extracted from.
+// It keeps the sizes of the pages images, because the page size is
+// calculated from them also when they are not extracted.
+type extractedArchive struct {
+	name       string
+	pagesSizes map[string]int64
+}
+
+// extractedArchives is keyed by the checkpoint directory.
+var extractedArchives = map[string]*extractedArchive{}
+
+// checkpointName returns the archive a checkpoint directory was extracted
+// from, for messages.
+func checkpointName(checkpointDir string) string {
+	if a := extractedArchives[checkpointDir]; a != nil {
+		return a.name
+	}
+	return checkpointDir
+}
+
+// pagesImageSize returns the size of pages-<id>.img in a checkpoint
+// directory, or in the archive it was extracted from.
+func pagesImageSize(checkpointDir string, id uint32) (int64, bool) {
+	name := fmt.Sprintf("pages-%d.img", id)
+	if a := extractedArchives[checkpointDir]; a != nil {
+		size, ok := a.pagesSizes[name]
+		return size, ok
+	}
+	info, err := os.Stat(filepath.Join(checkpointDir, name))
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, false
+	}
+	return info.Size(), true
+}
+
 // UntarFiles unpacks the requested files from an archive to the destination
 // directory. Only regular files at the top level of the archive or directly
 // inside the checkpoint directory are extracted. A requested name ending in
@@ -349,11 +381,20 @@ func UntarFiles(src, dest string, files []string) error {
 	}
 	defer root.Close()
 
+	checkpointDir := filepath.Join(dest, metadata.CheckpointDirectory)
+	if extractedArchives[checkpointDir] == nil {
+		extractedArchives[checkpointDir] = &extractedArchive{name: src, pagesSizes: map[string]int64{}}
+	}
+	pagesPrefix := path.Join(metadata.CheckpointDirectory, metadata.PagesPrefix)
+
 	if err := iterateTarArchive(src, func(r *tar.Reader, header *tar.Header) error {
 		if header.Typeflag == tar.TypeXGlobalHeader {
 			return nil
 		}
 		name, ok := archiveFileName(header.Name)
+		if ok && header.Typeflag != tar.TypeDir && strings.HasPrefix(name, pagesPrefix) {
+			extractedArchives[checkpointDir].pagesSizes[path.Base(name)] = header.Size
+		}
 		if !ok || header.Typeflag == tar.TypeDir || !matchArchiveFile(name, files) {
 			return nil
 		}
@@ -421,13 +462,14 @@ func iterateTarArchive(archiveInput string, callback func(r *tar.Reader, header 
 }
 
 func getCmdline(checkpointOutputDir string, pid uint32) (cmdline string, err error) {
-	mr, err := crit.NewMemoryReader(filepath.Join(checkpointOutputDir, metadata.CheckpointDirectory), pid, pageSize)
+	mr, size, err := NewMemoryReader(filepath.Join(checkpointOutputDir, metadata.CheckpointDirectory), pid)
 	if err != nil {
 		return
 	}
 
 	buffer, err := mr.GetPsArgs()
 	if err != nil {
+		err = PageSizeHint(err, size)
 		return
 	}
 
@@ -436,13 +478,14 @@ func getCmdline(checkpointOutputDir string, pid uint32) (cmdline string, err err
 }
 
 func getPsEnvVars(checkpointOutputDir string, pid uint32) (envVars []string, err error) {
-	mr, err := crit.NewMemoryReader(filepath.Join(checkpointOutputDir, metadata.CheckpointDirectory), pid, pageSize)
+	mr, size, err := NewMemoryReader(filepath.Join(checkpointOutputDir, metadata.CheckpointDirectory), pid)
 	if err != nil {
 		return
 	}
 
 	buffer, err := mr.GetPsEnvVars()
 	if err != nil {
+		err = PageSizeHint(err, size)
 		return
 	}
 
