@@ -396,7 +396,7 @@ func iterateTarArchive(archiveInput string, callback func(r *tar.Reader, header 
 	// Decompress the archive
 	stream, err := archive.DecompressStream(archiveFile)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to read checkpoint archive %s: %w", archiveInput, err)
 	}
 	defer stream.Close()
 
@@ -409,7 +409,7 @@ func iterateTarArchive(archiveInput string, callback func(r *tar.Reader, header 
 			if errors.Is(err, io.EOF) {
 				break
 			}
-			return err
+			return fmt.Errorf("failed to read checkpoint archive %s: %w", archiveInput, err)
 		}
 
 		if err = callback(tarReader, header); err != nil {
