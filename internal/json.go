@@ -346,12 +346,11 @@ func buildJSONPsNode(psTree *crit.PsTree, checkpointOutputDir string) (PsNode, e
 		}
 		envVarMap := make(map[string]string)
 		for _, envVar := range envVars {
-			i := strings.IndexByte(envVar, '=')
-			if i == -1 || i == 0 {
-				return PsNode{}, fmt.Errorf("invalid environment variable %s", envVar)
+			// Process titles written over the environment (nginx) have no "=".
+			key, value, found := strings.Cut(envVar, "=")
+			if !found || key == "" {
+				continue
 			}
-			key := envVar[:i]
-			value := envVar[i+1:]
 			envVarMap[key] = value
 		}
 

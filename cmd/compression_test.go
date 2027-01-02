@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -512,6 +513,28 @@ func TestCompressedCheckpointCommands(t *testing.T) {
 				t.Fatalf("unexpected process changes: %+v", changes)
 			}
 		})
+	}
+}
+
+func TestInspectEnvironmentOverwrittenByProcessTitle(t *testing.T) {
+	fixture := newCompressionFixture(t, compressionFixtureOptions{legacy: true, blockPages: 1})
+	environment := make([]byte, len(compressionEnv))
+	copy(environment, " nginx -g daemon off;\x00=unnamed\x00KEPT=a=b\x00")
+	pages := fixture.files["checkpoint/pages-1.img"]
+	fixture.files["checkpoint/pages-1.img"] = bytes.Replace(pages, []byte(compressionEnv), environment, 1)
+	archive := fixture.archive(t)
+
+	out, err := compressionCommand(t, "inspect", archive, "--ps-tree-env", "--format=json")
+	if err != nil {
+		t.Fatalf("inspect: %v\n%s", err, out)
+	}
+	var result []CheckpointMetadata
+	if err := json.Unmarshal([]byte(out), &result); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"KEPT": "a=b"}
+	if got := result[0].ProcessTree.EnvVars; !maps.Equal(got, want) {
+		t.Fatalf("environment variables = %v, want %v", got, want)
 	}
 }
 
