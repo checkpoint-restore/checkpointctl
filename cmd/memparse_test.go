@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -148,6 +149,19 @@ func TestMemparsePidChecksRequestedProcessState(t *testing.T) {
 				t.Fatalf("expected memory pages for process 2: %s", out)
 			}
 		})
+	}
+}
+
+func TestMemparseReportsOutputWriteError(t *testing.T) {
+	const fullDevice = "/dev/full"
+	if _, err := os.Stat(fullDevice); err != nil {
+		t.Skipf("%s is not available: %v", fullDevice, err)
+	}
+
+	archive := newCompressionFixture(t, compressionFixtureOptions{blockPages: 1}).archive(t)
+	out, err := compressionCommand(t, "memparse", archive, "--pid=1", "--output", fullDevice)
+	if err == nil || !strings.Contains(out, "no space left on device") {
+		t.Fatalf("expected a write error: %v: %s", err, out)
 	}
 }
 

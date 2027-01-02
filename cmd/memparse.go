@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -316,11 +317,17 @@ func printProcessMemoryPages(task internal.Task) error {
 		return err
 	}
 
-	fmt.Fprintln(output, "Address           Hexadecimal                                       ASCII            ")
-	fmt.Fprintln(output, "-------------------------------------------------------------------------------------")
+	out := bufio.NewWriter(output)
+	fmt.Fprintln(out, "Address           Hexadecimal                                       ASCII            ")
+	fmt.Fprintln(out, "-------------------------------------------------------------------------------------")
 
 	pagemapEntries := memReader.GetPagemapEntries()
 	for _, entry := range pagemapEntries {
+		// Flush first, so a failed read does not lose earlier output.
+		if err := out.Flush(); err != nil {
+			return err
+		}
+
 		start := entry.GetVaddr()
 		pages := crit.PagemapPageCount(entry)
 
@@ -338,9 +345,9 @@ func printProcessMemoryPages(task internal.Task) error {
 			return err
 		}
 
-		hexdump(output, buf, start, compact)
+		hexdump(out, buf, start, compact)
 	}
-	return nil
+	return out.Flush()
 }
 
 // hexdump generates a hexdump of the buffer 'buf' starting at the virtual address 'start'
@@ -374,18 +381,14 @@ func hexdump(out io.Writer, buf *bytes.Buffer, vaddr uint64, compact bool) {
 
 // generateHexAndAscii takes a byte slice and generates its hexadecimal and ASCII representations.
 func generateHexAndAscii(data []byte) (string, string) {
-	var hex, ascii string
-	for i := 0; i < len(data); i++ {
-		if data[i] < 32 || data[i] >= 127 {
-			ascii += "."
-			hex += fmt.Sprintf("%02x ", data[i])
-		} else {
-			ascii += string(data[i])
-			hex += fmt.Sprintf("%02x ", data[i])
+	ascii := bytes.Clone(data)
+	for i, b := range ascii {
+		if b < 32 || b >= 127 {
+			ascii[i] = '.'
 		}
 	}
 
-	return hex, ascii
+	return fmt.Sprintf("% x ", data), string(ascii)
 }
 
 // Searches for a pattern in the memory of a given PID and prints the results.
