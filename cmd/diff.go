@@ -383,7 +383,8 @@ func compareProcessTrees(treeA, treeB *internal.PsNode) *ProcessDiff {
 	for pid, procB := range mapB {
 		if procA, exists := mapA[pid]; !exists {
 			diff.Added = append(diff.Added, procB)
-		} else if (*psTreeCmd && procA.Cmdline != procB.Cmdline) ||
+		} else if procA.Command != procB.Command ||
+			(*psTreeCmd && procA.Cmdline != procB.Cmdline) ||
 			(*psTreeEnv && !maps.Equal(procA.EnvVars, procB.EnvVars)) {
 			diff.Modified = append(diff.Modified, procB)
 		} else {
