@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	metadata "github.com/checkpoint-restore/checkpointctl/lib"
 )
 
 type testTarEntry struct {
@@ -482,5 +484,29 @@ func TestUntarFilesGNUSparse(t *testing.T) {
 	copy(want[1024:], data)
 	if !bytes.Equal(got, want) {
 		t.Errorf("extracted %d bytes, want %d bytes with data at offset 1024", len(got), len(want))
+	}
+}
+
+func TestGetPodmanInfoDualStack(t *testing.T) {
+	dir := t.TempDir()
+	status := `{"podman":{"interfaces":{"eth0":{"subnets":[` +
+		`{"ipnet":"10.89.0.2/24","gateway":"10.89.0.1"},` +
+		`{"ipnet":"fd00::2/64","gateway":"fd00::1"}],` +
+		`"mac_address":"32:ba:b8:45:bc:84"}}}}`
+	if err := os.WriteFile(filepath.Join(dir, metadata.NetworkStatusFile), []byte(status), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ci := getPodmanInfo(&metadata.ContainerConfig{}, nil, dir)
+
+	if ci.IP != "10.89.0.2, fd00::2" {
+		t.Errorf("IP = %q", ci.IP)
+	}
+	iface := ci.Networks[0].Interfaces["eth0"]
+	if iface.IP != "10.89.0.2/24, fd00::2/64" {
+		t.Errorf("interface IP = %q", iface.IP)
+	}
+	if iface.Gateway != "10.89.0.1, fd00::1" {
+		t.Errorf("interface gateway = %q", iface.Gateway)
 	}
 }

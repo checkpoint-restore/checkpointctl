@@ -93,9 +93,10 @@ func getPodmanInfo(containerConfig *metadata.ContainerConfig, _ *spec.Spec, chec
 				macs = append(macs, iface.MacAddress)
 				ifaceNode.MAC = iface.MacAddress
 			}
+			var ifaceIPs, gateways []string
 			for _, subnet := range iface.Subnets {
 				if subnet.IPNet != "" {
-					ifaceNode.IP = subnet.IPNet
+					ifaceIPs = append(ifaceIPs, subnet.IPNet)
 					ip := subnet.IPNet
 					if idx := strings.Index(ip, "/"); idx != -1 {
 						ip = ip[:idx]
@@ -105,9 +106,11 @@ func getPodmanInfo(containerConfig *metadata.ContainerConfig, _ *spec.Spec, chec
 					}
 				}
 				if subnet.Gateway != "" {
-					ifaceNode.Gateway = subnet.Gateway
+					gateways = append(gateways, subnet.Gateway)
 				}
 			}
+			ifaceNode.IP = strings.Join(ifaceIPs, ", ")
+			ifaceNode.Gateway = strings.Join(gateways, ", ")
 
 			networkNode.Interfaces[ifName] = ifaceNode
 		}
